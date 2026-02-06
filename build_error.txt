@@ -1,0 +1,3 @@
+# command-line-arguments
+./main.go:68:28: cannot use "Code to review" (untyped string constant) as mcp.ArgumentOption value in argument to mcp.WithArgument
+./main.go:68:46: cannot use true (untyped bool constant) as mcp.ArgumentOption value in argument to mcp.WithArgument
