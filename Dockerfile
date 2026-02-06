@@ -1,31 +1,44 @@
-# Multi-stage build for minimal image size
+# Stage 1: Builder
 FROM golang:1.23-alpine AS builder
 
+# Install CA certificates and UPX
+RUN apk add --no-cache ca-certificates upx
+
 WORKDIR /app
 
-# Copy only the files needed for dependency resolution
-COPY main.go ./
-COPY resources ./resources
-
-# Initialize Go module and fetch dependencies
-RUN go mod init mcp-flutter-senior && \
+# Module Cache Optimization
+COPY go.mod* go.sum* ./
+RUN if [ -f go.mod ]; then \
+    go mod download; \
+    else \
+    go mod init mcp-flutter-senior && \
     go get github.com/mark3labs/mcp-go@v0.8.2 && \
-    go mod tidy
+    go mod tidy; \
+    fi
 
-# Build the binary with optimizations
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o mcp-server main.go
+COPY . .
 
-# Final stage - minimal image
-FROM alpine:latest
+# Build with heavy stripping flags
+RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo \
+    -ldflags="-s -w -extldflags '-static'" \
+    -o mcp-server main.go
+
+# Extreme compression with UPX
+RUN upx -9 mcp-server
+
+# Stage 2: Final (The smallest possible)
+FROM scratch
+
+# Copy certificates for external API calls
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
 WORKDIR /app
 
-# Copy the binary and resources from the builder stage
+# Copy only the binary and required resources
 COPY --from=builder /app/mcp-server .
 COPY --from=builder /app/resources ./resources
 
-# Expose the port (though MCP usually uses stdio)
+# MCP via stdio doesn't need ports, but kept for monitoring/future
 EXPOSE 8080
 
-# Run the server
 ENTRYPOINT ["./mcp-server"]
